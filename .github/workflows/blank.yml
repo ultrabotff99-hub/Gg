@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   build:
-    name: Build Android APK
+    name: Build MonoNoir APK
     runs-on: ubuntu-latest
 
     steps:
@@ -25,11 +25,18 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install Android SDK Packages
+      - name: Check Existing Android SDK
         run: |
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT"
+
+          if [ -z "$ANDROID_HOME" ]; then
+            echo "ERROR: Android SDK not found on runner"
+            exit 1
+          fi
+
+          yes | sdkmanager --licenses || true
+
           sdkmanager --install \
             "platform-tools" \
             "platforms;android-35" \
@@ -39,29 +46,19 @@ jobs:
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.9'
 
-      - name: Locate Android Project
+      - name: Locate Gradle Project
         run: |
-          echo "Repository root:"
-          pwd
-          echo "Project files:"
+          echo "Repository files:"
           ls -la
-          echo "Gradle files:"
-          find . -maxdepth 3 \
-            \( -name "settings.gradle" \
-            -o -name "settings.gradle.kts" \
-            -o -name "build.gradle" \
-            -o -name "build.gradle.kts" \)
 
           if [ ! -f settings.gradle ] && \
              [ ! -f settings.gradle.kts ]; then
-            echo "ERROR: Gradle settings file not found"
+            echo "ERROR: settings.gradle not found"
             exit 1
           fi
 
-      - name: Build Debug APK
+      - name: Build APK Using Gradle
         run: |
           if [ -f gradlew ]; then
             chmod +x gradlew
@@ -72,22 +69,21 @@ jobs:
 
       - name: Verify APK
         run: |
-          find . -type f -path "*/build/outputs/apk/*/*.apk"
-
           APK=$(find . -type f \
             -path "*/build/outputs/apk/debug/*.apk" \
             | head -n 1)
 
           if [ -z "$APK" ]; then
-            echo "ERROR: APK was not generated"
+            echo "ERROR: APK not generated"
             exit 1
           fi
 
-          echo "APK generated: $APK"
           mkdir -p release
           cp "$APK" release/MonoNoir-debug.apk
 
-      - name: Upload APK
+          echo "APK successfully generated!"
+
+      - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: MonoNoir-Android-APK
