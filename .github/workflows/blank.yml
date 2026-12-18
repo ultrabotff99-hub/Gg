@@ -1,56 +1,97 @@
-name: Build MonoNoir APK
+
+name: MonoNoir Android APK Builder
 
 on:
   push:
-    branches: [ "main" ]
+    branches:
+      - main
   workflow_dispatch:
 
 permissions:
   contents: read
-  actions: read
 
 jobs:
   build:
+    name: Build Android APK
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout code
+      - name: Checkout Repository
         uses: actions/checkout@v4
 
-      - name: Verify Android project files
-        run: |
-          ls -la
-          ls -la app/src/main || true
-          test -f app/src/main/AndroidManifest.xml || (echo "ERROR: app/src/main/AndroidManifest.xml missing" && exit 1)
-
-      - name: Set up JDK 17
+      - name: Setup Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "17"
+          java-version: '17'
 
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
 
+      - name: Install Android SDK Packages
+        run: |
+          sdkmanager --install \
+            "platform-tools" \
+            "platforms;android-35" \
+            "platforms;android-36" \
+            "build-tools;35.0.0" \
+            "build-tools;36.0.0"
+
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: "8.9"
-          cache-disabled: true
+          gradle-version: '8.9'
+
+      - name: Locate Android Project
+        run: |
+          echo "Repository root:"
+          pwd
+          echo "Project files:"
+          ls -la
+          echo "Gradle files:"
+          find . -maxdepth 3 \
+            \( -name "settings.gradle" \
+            -o -name "settings.gradle.kts" \
+            -o -name "build.gradle" \
+            -o -name "build.gradle.kts" \)
+
+          if [ ! -f settings.gradle ] && \
+             [ ! -f settings.gradle.kts ]; then
+            echo "ERROR: Gradle settings file not found"
+            exit 1
+          fi
 
       - name: Build Debug APK
         run: |
-          if [ -f ./gradlew ]; then
-            chmod +x ./gradlew
-            ./gradlew assembleDebug --no-daemon --stacktrace
+          if [ -f gradlew ]; then
+            chmod +x gradlew
+            ./gradlew assembleDebug --stacktrace
           else
-            gradle assembleDebug --no-daemon --stacktrace
+            gradle assembleDebug --stacktrace
           fi
+
+      - name: Verify APK
+        run: |
+          find . -type f -path "*/build/outputs/apk/*/*.apk"
+
+          APK=$(find . -type f \
+            -path "*/build/outputs/apk/debug/*.apk" \
+            | head -n 1)
+
+          if [ -z "$APK" ]; then
+            echo "ERROR: APK was not generated"
+            exit 1
+          fi
+
+          echo "APK generated: $APK"
+          mkdir -p release
+          cp "$APK" release/MonoNoir-debug.apk
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: MonoNoir-debug-apk
-          path: "**/*.apk"
+          name: MonoNoir-Android-APK
+          path: release/MonoNoir-debug.apk
           if-no-files-found: error
+          retention-days: 14
           
